@@ -1,0 +1,88 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Mi entreno">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icono.png"><title>Mi entreno</title>
+<style>
+:root{color-scheme:light dark;--f:#eef3f4;--c:#fff;--t:#12302a;--s:#587069;--a:#c2480a;--l:#cbd8d6}
+@media(prefers-color-scheme:dark){:root{--f:#0f201c;--c:#18302a;--t:#e8f1ef;--s:#9db5ae;--a:#ff8a4c;--l:#2d4a43}}
+*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:16px -apple-system,sans-serif;padding:env(safe-area-inset-top) 14px 90px}
+h1,h3,summary b{font-family:"Avenir Next Condensed",sans-serif}h1{font-size:34px;margin:14px 0 8px}
+input,select,textarea,button{font:inherit;font-size:16px;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:8px;padding:10px;width:100%;margin-top:4px}
+button{background:var(--a);color:var(--f);border:0;font-weight:700}
+details{border-bottom:1px solid var(--l);padding:12px 0}summary{font-size:19px}small,label{color:var(--s);font-size:13px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid var(--l);padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;color:var(--s)}nav .on{color:var(--a)}svg{width:100%;background:var(--c);border-radius:8px;color:var(--a)}
+</style></head><body><small id="estado"></small><main id="m"></main><nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s),lee=(k,d)=>{try{return JSON.parse(localStorage[k])}catch(e){return d}},pon=(k,v)=>localStorage[k]=JSON.stringify(v);
+let cfg=lee('cfg',{url:'',clave:'',activos:false,hora:'19:15'}),datos=lee('datos',{fuerza:[],cardio:[],guia:[]}),cola=lee('cola',[]);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const local=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const semana=f=>'S'+Math.max(1,Math.floor(Math.round((new Date(f)-new Date('2027-01-04'))/864e5)/7)+1);
+const PLAN={1:'Lunes - Torso A (Gym)',2:'Martes - Pierna A (Gym)',5:'Viernes - Full Body (Gym)'};
+const SES=[...Object.values(PLAN),'Plan B - Casa'];
+const opts=(l,sel)=>l.map(o=>`<option ${o===sel?'selected':''}>${esc(o)}</option>`).join('');
+const todos=t=>datos[t].concat(cola.filter(x=>x.tipo===t).map(x=>t==='fuerza'?[...x.v.slice(0,8),0,0,x.v[8]]:x.v));
+let fecha=local(new Date()),sesion=PLAN[new Date().getDay()]||SES[0],vista='Hoy',met='Peso',ej='';
+
+async function sync(avisos){
+ if(!cfg.url){$('#estado').textContent='Configura la conexión en Ajustes';return}
+ const envio=cola.slice();
+ try{
+  const r=await (await fetch(cfg.url,{method:'POST',body:JSON.stringify({clave:cfg.clave,cola:envio,avisos})})).json();
+  if(!r.ok)throw Error(r.error);
+  cola=cola.filter(x=>!envio.some(y=>y.id===x.id));datos=r;pon('datos',r);pon('cola',cola);
+  $('#estado').textContent='Sincronizado con la hoja';
+  if(!document.activeElement.matches('input,textarea,select')&&!$('details[open]'))pinta();
+  return true;
+ }catch(e){$('#estado').textContent=`Sin sincronizar (${cola.length} pendientes): ${e.message}`}
+}
+function anade(tipo,v){cola.push({id:Date.now()+'-'+Math.random(),tipo,v});pon('cola',cola);$('#estado').textContent='Guardado en el móvil';sync()}
+const campo=(n,t,v='',x='inputmode="decimal"')=>`<label>${t}<input name="${n}" value="${esc(v)}" ${x}></label>`;
+const num=v=>v===''?'':Number(v.replace(',','.'));
+
+const V={
+Hoy(){
+ const lista=datos.guia.filter(g=>g[1]===(sesion==='Plan B - Casa'?'':sesion));
+ const todas=sesion==='Plan B - Casa'?datos.guia:lista;
+ return `<h1>${semana(fecha)}, a entrenar</h1><div class="g"><input type="date" id="fecha" value="${fecha}"><select id="ses">${opts(SES,sesion)}</select></div>
+ ${PLAN[new Date(fecha).getUTCDay()]?'':'<p><small>Según tu plan, hoy no toca gimnasio.</small></p>'}
+ ${todas.length?'':'<p>Sincroniza una vez para cargar tus ejercicios.</p>'}`+todas.map(g=>{
+  const u=todos('fuerza').filter(f=>f[3]===g[0]&&f[1]<fecha).sort((a,b)=>a[1].localeCompare(b[1])).pop()||[];
+  const hecho=todos('fuerza').some(f=>f[3]===g[0]&&f[1]===fecha);
+  return `<details><summary><b>${hecho?'✓ ':''}${esc(g[0])}</b><br><small>Objetivo ${esc(g[3])}</small></summary>
+  <p>${u.length?`Última vez (${u[1]}): ${u[4]} × ${u[5]} con ${u[6]} kg, ${esc(u[7])}<br><small>${esc(u[10])}</small>`:'Primera vez que lo registras.'}</p>
+  <form data-e="${esc(g[0])}"><div class="g">${campo('s','Series',u[4])}${campo('r','Reps o metros',u[5])}${campo('p','Peso (kg, una mano)',u[6])}
+  <label>Esfuerzo<select name="e">${opts(['RIR 0 (Fallo)','RIR 1','RIR 2','RIR 3','RIR 4+'],u[7]||'RIR 2')}</select></label></div>
+  <textarea name="c" placeholder="Comentario para la próxima sesión"></textarea><button>Guardar ejercicio</button></form></details>`}).join('')},
+Cardio(){return `<h1>Cardio y deporte</h1><form data-c="1"><label>Fecha<input type="date" name="f" value="${fecha}"></label>
+ <label>Actividad<select name="a">${opts(['Remo (Casa)','Carrera','Bici Enduro','Esquí','Bici Estática / Rodillo','Otro'])}</select></label>
+ <label>Tipo<select name="t">${opts(['Zona 2 (Base)','Intervalos / HIIT','Salida Larga / Deporte','Recuperación'])}</select></label>
+ <div class="g">${campo('d','Minutos')}${campo('k','Distancia (km)')}${campo('h','FC media')}${campo('e','Esfuerzo (1-10)')}</div>
+ <textarea name="c" placeholder="Comentario"></textarea><button>Guardar actividad</button></form>`},
+Progreso(){
+ const F=todos('fuerza'),nombres=[...new Set(F.map(f=>f[3])),'Minutos de cardio'];if(!nombres.includes(ej))ej=nombres[0];
+ let p={};
+ if(ej==='Minutos de cardio')todos('cardio').forEach(c=>p[c[0]]=(p[c[0]]||0)+Number(c[4]||0));
+ else F.filter(f=>f[3]===ej).sort((a,b)=>a[1].localeCompare(b[1])).forEach(f=>p[f[1]]=met==='Peso'?+f[6]:met==='Volumen'?f[4]*f[5]*f[6]:Math.round(f[6]*(1+f[5]/30)*10)/10);
+ const k=Object.keys(p),y=Object.values(p),mx=Math.max(...y),mn=Math.min(...y),X=i=>k.length>1?20+i*280/(k.length-1):160,Y=v=>mx>mn?130-(v-mn)*100/(mx-mn):80;
+ return `<h1>Progreso</h1><select id="ej">${opts(nombres,ej)}</select><select id="met">${opts(['Peso','1RM estimado','Volumen'],met)}</select>
+ ${k.length?`<p><svg viewBox="0 0 320 150"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${y.map((v,i)=>X(i)+','+Y(v))}"/>${y.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="currentColor"/>`).join('')}</svg></p>`+k.map((d,i)=>`<div><small>${d}</small> <b>${y[i]}</b></div>`).reverse().join(''):'<p>Guarda un registro para ver la gráfica.</p>'}`},
+Ajustes(){return `<h1>Ajustes</h1><form data-a="1">${campo('url','Dirección del script',cfg.url,'type="url"')}${campo('clave','Clave',cfg.clave,'type="password"')}
+ <label>Avisos en Google Calendar<select name="av"><option value="">Desactivados</option><option value="1" ${cfg.activos?'selected':''}>Activados</option></select></label>
+ <label>Hora de entreno<input type="time" name="hora" value="${cfg.hora}"></label><button>Guardar ajustes</button></form>`}
+};
+function pinta(){$('#m').innerHTML=V[vista]();$('#nav').innerHTML=Object.keys(V).map(n=>`<button class="${n===vista?'on':''}" data-v="${n}">${n}</button>`).join('')}
+onclick=e=>{const v=e.target.dataset.v;if(v){vista=v;pinta();scrollTo(0,0)}};
+onchange=e=>{const{id,value}=e.target;if(id==='fecha'&&value){fecha=value;sesion=PLAN[new Date(value).getUTCDay()]||sesion}else if(id==='ses')sesion=value;else if(id==='ej')ej=value;else if(id==='met')met=value;else return;pinta()};
+onsubmit=async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));
+ if(f.dataset.e){if([d.s,d.r,d.p].some(x=>x===''||isNaN(num(x))))return alert('Rellena series, reps y peso con números');
+  anade('fuerza',[semana(fecha),fecha,sesion,f.dataset.e,num(d.s),num(d.r),num(d.p),d.e,d.c]);pinta()}
+ else if(f.dataset.c){if(!(num(d.d)>0))return alert('Indica los minutos');anade('cardio',[semana(d.f),d.f,d.a,d.t,num(d.d),num(d.k),num(d.h),num(d.e),d.c]);pinta()}
+ else{const cambia=(d.av==='1')!==cfg.activos||d.hora!==cfg.hora;cfg={url:d.url.trim(),clave:d.clave,activos:d.av==='1',hora:d.hora};
+  const ok=await sync(cambia?{activos:cfg.activos,hora:cfg.hora}:undefined);if(!ok)cfg.activos=lee('cfg',{}).activos||false;pon('cfg',cfg)}};
+ononline=()=>sync();document.onvisibilitychange=()=>{if(!document.hidden)sync()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+pinta();sync();
+</script></body></html>
